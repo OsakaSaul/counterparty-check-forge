@@ -1,0 +1,112 @@
+# Counterparty Check (Codegeist 2026, Apps for Business Teams): a Rovo agent and two reusable Rovo actions that read public records about a
+# business (SEC company IDs, SEC Form D notices, state WARN layoff notices) and answer with each record's link. No verdict, no score.
+# Read-only toward Jira (summary and description of the work item asked about) and Confluence; the only outside address is foxapis.com (free, no-key record searches).
+modules:
+  rovo:agent:
+    - key: counterparty-check-agent
+      name: Counterparty Check
+      description: Checks a business against public records (SEC company IDs, private
+        fundraising notices, state layoff notices) before you buy from, pay or
+        onboard it. Every fact comes with its link; no verdict.
+      icon: resource:assets;icon.png
+      prompt: resource:agent-prompts;agent.txt
+      conversationStarters:
+        - Is the vendor on this request in any public records?
+        - Check Rivian Automotive before we onboard them
+        - Has Acme Supplies LLC filed any layoff notices?
+      followUpPrompt: Suggest one short follow-up, such as checking another vendor
+        named in the request or asking which of several same-name filers is
+        meant.
+      actions:
+        - read-work-item
+        - check-company
+        - check-vendor-risk
+  action:
+    - key: read-work-item
+      name: Read the work item's request text
+      function: read-work-item-fn
+      actionVerb: GET
+      description: Reads the summary and description of the Jira or Jira Service Management work item the chat is opened on, so the business named in the request can be checked. Use when the user says this request, this ticket or the vendor here.
+      inputs:
+        why:
+          title: Reason
+          type: string
+          required: false
+          description: Optional. What the user asked about the request.
+    - key: check-company
+      name: Check a company's SEC identity
+      function: check-company-fn
+      actionVerb: GET
+      description: Looks up a business name in the SEC company list (CIK). Returns
+        filers under that exact name with EDGAR links, or says plainly that
+        nothing is held or the search did not run. Use before onboarding or
+        paying a business.
+      inputs:
+        company:
+          title: Business name
+          type: string
+          required: true
+          description: The business name exactly as written in the request, e.g. "Rivian
+            Automotive, Inc."
+    - key: check-vendor-risk
+      name: Check a vendor's layoff and fundraising notices
+      function: check-vendor-risk-fn
+      actionVerb: GET
+      description: Looks up a business name in state WARN layoff notices and SEC Form
+        D private fundraising notices. Returns each notice under that exact name
+        with date and link, or says plainly that nothing is held or a search did
+        not run.
+      inputs:
+        company:
+          title: Business name
+          type: string
+          required: true
+          description: The business name exactly as written in the request.
+  jira:issuePanel:
+    - key: counterparty-check-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Counterparty Check
+      icon: resource:assets;icon.png
+  macro:
+    - key: counterparty-check-macro
+      resource: macro
+      render: native
+      resolver:
+        function: resolver
+      title: Counterparty Check
+      description: Public records about one business, each with its link.
+      config: true   # classic config side panel, filled by ForgeReconciler.addConfig in macro.jsx
+  function:
+    - key: read-work-item-fn
+      handler: index.readWorkItem
+    - key: check-company-fn
+      handler: index.checkCompany
+    - key: check-vendor-risk-fn
+      handler: index.checkVendorRisk
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: macro
+    path: src/frontend/macro.jsx
+  - key: agent-prompts
+    path: prompts
+  - key: assets
+    path: assets
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/93821731-cb77-4f27-ab0d-46f18cd18fb4
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work   # read-work-item only: the summary and description of the work item Rovo is opened on, as the asking user
+  external:
+    fetch:
+      backend:
+        - address: foxapis.com
+          inScopeEUD: true # the business name typed or found in the request is sent to foxapis.com to search the records
